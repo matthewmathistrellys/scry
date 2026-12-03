@@ -1,0 +1,29 @@
+# domain-pages: the check on the pages a pull request changes, and nothing else.
+# Installed by the domain-pages plugin; .domain-pages/check-page is pinned to its version.
+name: Domain pages
+
+on:
+  pull_request:
+    paths:
+      - "**/AGENTS.md"
+      - "**/CLAUDE.md"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Domain pages check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Check the changed pages
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          base="$(git merge-base "origin/$BASE_REF" HEAD)"
+          git diff -z --name-only --diff-filter=ACMR "$base" HEAD \
+            | grep -z -E '(^|/)(AGENTS|CLAUDE)\.md$' \
+            | xargs -0 -r python3 .domain-pages/check-page --ref HEAD --new-since "$base"
