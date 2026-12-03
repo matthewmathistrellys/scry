@@ -4,7 +4,7 @@
 The deterministic half of the standard (skills/writing-domain-pages/STANDARD.md):
   - every `##` heading is a DDD name allowed at the page's level, in order;
   - no dates (history goes in git, not on a page);
-  - no person (each name or phrase in the repo's .domain-pages/people, one per line);
+  - no person (each name or phrase in ~/.config/domain-pages/people, one per line, kept off the repo);
   - every path the page names exists;
   - CLAUDE.md beside the page is a symlink to AGENTS.md.
 
@@ -23,7 +23,7 @@ import re
 import subprocess
 import sys
 
-VERSION = "0.9.6"
+VERSION = "0.9.7"
 
 CANVAS = ["Name", "Purpose", "Strategic Classification", "Domain Roles",
           "Inbound Communication", "Outbound Communication", "Ubiquitous Language",
@@ -169,10 +169,12 @@ QUOTED = re.compile(r"\bin (?:his|her|their) own words\b", re.I)
 
 
 def check_people(tree, rel, text, out):
-    names = []
-    if tree.exists(".domain-pages/people"):
-        names = [l.strip() for l in tree.read(".domain-pages/people").splitlines()
-                 if l.strip() and not l.lstrip().startswith("#")]
+    # The list lives on the person's own machine, never in a repo: a list of
+    # names in the repo would put those names in the repo.
+    names, listed = [], os.path.expanduser("~/.config/domain-pages/people")
+    if os.path.isfile(listed):
+        with open(listed, encoding="utf-8") as f:
+            names = [l.strip() for l in f if l.strip() and not l.lstrip().startswith("#")]
     named = re.compile(r"\b(?:" + "|".join(map(re.escape, names)) + r")\b") if names else None
     for n, line in enumerate(text.splitlines(), 1):
         m = named.search(line) if named else None
