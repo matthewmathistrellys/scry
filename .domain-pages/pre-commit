@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# domain-pages: check each staged AGENTS.md / CLAUDE.md, as staged, and fail
+# only on problems the commit adds (a page's old problems never block a commit).
+top="$(git rev-parse --show-toplevel)"
+cd "$top" || exit 1
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "domain-pages: python3 not found; page check skipped (CI runs it on the pull request)." >&2
+  exit 0
+fi
+since=HEAD
+git rev-parse -q --verify HEAD >/dev/null || since=""
+pages=()
+while IFS= read -r -d '' page; do
+  case "$page" in AGENTS.md|*/AGENTS.md|CLAUDE.md|*/CLAUDE.md) pages+=("$page") ;; esac
+done < <(git diff --cached -z --name-only --diff-filter=ACMR)
+[ ${#pages[@]} -eq 0 ] && exit 0
+python3 .domain-pages/check-page --staged ${since:+--new-since "$since"} "${pages[@]}" || {
+  echo "domain-pages: this commit adds the page problems above (the standard: STANDARD.md in the domain-pages plugin)." >&2
+  exit 1
+}
