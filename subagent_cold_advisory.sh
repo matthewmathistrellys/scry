@@ -16,11 +16,12 @@
 # one that handed back with nothing left running: its facts line goes alone.
 #
 # Once per silence of a subagent. Silent inside a subagent (agent_id set).
-# SCRY_PEEK=0, or the file ~/.claude/scry-peek.off, turns the peek off; the
-# file is read on every run, so it reaches sessions already running.
+# Off by default; SCRY_PEEK=1 turns it on. With it on, the file
+# ~/.claude/scry-peek.off turns it off again in every running session, since
+# the file is read on every run.
 set -uo pipefail
 
-[ "${SCRY_PEEK:-1}" = "0" ] && exit 0
+[ "${SCRY_PEEK:-0}" = "1" ] || exit 0  # off by default since 1.55.0
 [ -n "${SCRY_PEEK_RUNNING:-}" ] && exit 0
 [ -e "${SCRY_PEEK_OFF_FILE:-$HOME/.claude/scry-peek.off}" ] && exit 0
 

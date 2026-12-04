@@ -152,12 +152,12 @@
 # exit marker, which is never emitted.
 #
 # Tuning: SCRY_CACHE_HANDOFF_LEAD_SECONDS (120) is the lead window,
-# SCRY_CACHE_HANDOFF_POLL_SECONDS (15) the poll gap. SCRY_CACHE_HANDOFF=0
-# disables it (monitor exits at once). Claude only — Codex has no monitor
+# SCRY_CACHE_HANDOFF_POLL_SECONDS (15) the poll gap. Off by default
+# since 1.55.0 (the monitor exits at once); SCRY_CACHE_HANDOFF=1 turns it on. Claude only — Codex has no monitor
 # equivalent.
 set -uo pipefail
 
-if [ "${SCRY_CACHE_HANDOFF:-1}" = "0" ]; then
+if [ "${SCRY_CACHE_HANDOFF:-0}" != "1" ]; then
   exit 0
 fi
 

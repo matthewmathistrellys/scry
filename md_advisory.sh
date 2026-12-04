@@ -17,6 +17,8 @@
 #
 # Advisory only: no blocking, no enforcement, just context injection.
 set -uo pipefail
+[ "${SCRY_MARKDOWN_TRUST:-0}" = "1" ] || exit 0  # off by default; SCRY_MARKDOWN_TRUST=1 turns it on (README, Tuning)
+
 
 read -r payload
 

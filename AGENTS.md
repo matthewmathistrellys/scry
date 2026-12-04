@@ -10,6 +10,9 @@ behavior lives in `README.md`; these rules govern changes to the shared hooks.
   Claude and Codex copy of a check.
 - **Quiet by default.** A signal speaks only when it would change a decision.
   A check that reports nothing is reporting that nothing needs attention.
+  A piece that speaks at every session start or on a routine read or edit
+  whatever the situation typically starts off, behind a `SCRY_*` switch set
+  to `1` (README, Off by default).
 - **Advisory, never blocking.** Every hook exits zero. Scry says what it sees
   and leaves the response to the reader. One exception, the speed bump: a first
   attempt is turned down once, with what Scry sees as the reason, and the same

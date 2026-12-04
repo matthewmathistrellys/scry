@@ -19,6 +19,8 @@
 #
 # Advisory only: no blocking, no enforcement, just context injection.
 set -uo pipefail
+[ "${SCRY_SEED_NOTES:-0}" = "1" ] || exit 0  # off by default; SCRY_SEED_NOTES=1 turns it on (README, Tuning)
+
 
 payload="$(cat)"
 

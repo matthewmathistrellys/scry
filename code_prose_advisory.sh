@@ -18,6 +18,8 @@
 #
 # Advisory only: no blocking, no enforcement, just context injection.
 set -uo pipefail
+[ "${SCRY_CODE_PROSE:-0}" = "1" ] || exit 0  # off by default; SCRY_CODE_PROSE=1 turns it on (README, Tuning)
+
 
 read -r payload
 
