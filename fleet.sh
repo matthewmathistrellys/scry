@@ -55,6 +55,8 @@
 # would change a decision; one lone session in a quiet repo prints
 # nothing. See README "The output budget".
 set -uo pipefail
+[ "${SCRY_FLEET:-0}" = "1" ] || exit 0  # off by default; SCRY_FLEET=1 turns it on (README, Tuning)
+
 
 # A session counts as live if its transcript was written within this many
 # minutes. Transcript mtime is used rather than process liveness because

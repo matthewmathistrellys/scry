@@ -28,10 +28,10 @@
 # session. With no status-line wrapper installed, no file, a reading older than
 # SCRY_CONTEXT_STALE_MINUTES (default 120), or a subagent's turn, it is silent;
 # silence is not a statement that the context is small.
-# SCRY_CONTEXT_NOTES=0 turns it off. Exits zero always.
+# Off by default; SCRY_CONTEXT_NOTES=1 turns it on. Exits zero always.
 set -uo pipefail
 
-[ "${SCRY_CONTEXT_NOTES:-1}" = "0" ] && exit 0
+[ "${SCRY_CONTEXT_NOTES:-0}" = "1" ] || exit 0  # off by default since 1.55.0
 
 payload="$(cat 2>/dev/null || true)"
 [ -n "$payload" ] || exit 0

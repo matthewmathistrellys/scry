@@ -32,6 +32,54 @@ machine is carrying. Independent checks and advisories fill that in.
 | **`statusline_setup.sh`** | Is Scry's status bar set up — and if not, why is there no bar? |
 | **Markdown trust** | What goes wrong when repository prose is mistaken for authority? |
 
+## Off by default (1.55.0)
+
+A session in a large repo was getting about 1,600 words from Scry before its
+first message, and more on routine reads and edits, most of it the same every
+time. A session that rated each piece on what it was worth to its own work
+found most of it low or negative: the Markdown trust note made the agent doubt
+the owner's own pages, and the fleet listed subagents that had already handed
+back. So these pieces are off unless switched on. Their code is unchanged.
+
+Each switch is an environment variable set to `1`, in the shell or in the
+`env` block of `~/.claude/settings.json` (a running session picks it up
+after a restart):
+
+```json
+{ "env": { "SCRY_STACK": "1", "SCRY_HEALTH_PRS": "1" } }
+```
+
+| Piece | Hook | Switch |
+|---|---|---|
+| Quick folder layout when there is no build note | `architecture.sh` | `SCRY_QUICK_LAYOUT` |
+| Cold-build and deps-not-fetched notes for every mix project (by default only the project holding the session's folder) | `architecture.sh` | `SCRY_BUILD_NOTES_ALL` |
+| Stack: data, hosting, runtime, services, the always-on cost note | `stack.sh` | `SCRY_STACK` |
+| Machine pressure: load, memory, disk, listening ports | `pressure.sh` | `SCRY_PRESSURE` |
+| Session fleet, the last session's title, the /clear note, and what this session started that has not finished | `fleet.sh` | `SCRY_FLEET` |
+| Branch, stash and orphan-file detail; linked-worktree notes; the worktree sweep (merged, abandoned, detached); the closing note listing what to say | `health.sh` | `SCRY_HEALTH_WORKTREES` |
+| Open PRs, CI, the merge queue | `health.sh` | `SCRY_HEALTH_PRS` |
+| Markdown trust, at session start and on every Markdown read | `provenance.sh`, `md_advisory.sh` | `SCRY_MARKDOWN_TRUST` |
+| Prose in a code file, on every source read | `code_prose_advisory.sh` | `SCRY_CODE_PROSE` |
+| Size and churn note on a large file | `scale_advisory.sh` | `SCRY_SCALE_NOTES` |
+| Seed and test data, and a search that found nothing | `seed_data_advisory.sh` | `SCRY_SEED_NOTES` |
+| Elixir prose drift after a function-level edit | `elixir_advisory.sh` | `SCRY_PROSE_DRIFT` |
+| Documentation currency after a source edit | `doc_currency_advisory.sh` | `SCRY_DOC_CURRENCY` |
+| Comment notes after an edit that adds comment text | `code_comment_advisory.sh` | `SCRY_COMMENT_NOTES` |
+| Context-length ladder | `context_length_advisory.sh` | `SCRY_CONTEXT_NOTES` |
+| Peek on a quiet subagent and its delivery | `subagent_cold_advisory.sh`, `peek_deliver.sh` | `SCRY_PEEK` |
+| Cache-deadline monitor: keep-alives and the summary request | `cache_handoff_monitor.sh` | `SCRY_CACHE_HANDOFF` |
+
+Still said by default, each only when it is true: the session is in the
+primary worktree; local main is behind or ahead of origin/main, or origin
+could not be fetched; someone else pushed to this session's branch; deploy
+drift, once configured; the stale-tree note to a subagent; folder pages below
+the start folder; a pinned version with a high or critical advisory; the
+status-bar setup note; and the notes on a branch start point, remote-tool
+fan-out or distress, a review hand-back, a repeating schedule, a new scratch
+Markdown file and an edited dependency manifest. The speed bumps (cold send,
+API billing, force rebuild) are unchanged. Where this README describes one of
+the pieces above, it describes it switched on.
+
 - **`architecture.sh`** — the build state of the codebase's projects, or a
   quick folder layout when there is nothing to say. It is a *dispatcher*, not a
   language scanner: it hands off to `scanners/` (Elixir today), so one hook
@@ -455,7 +503,7 @@ machine is carrying. Independent checks and advisories fill that in.
 
   Bounded: at most one summary request per user message, none without one,
   and at most `SCRY_KEEPALIVE_MAX` keep-alives before it.
-  `SCRY_CACHE_HANDOFF=0` switches it off. It writes the summary nowhere
+  Off by default; `SCRY_CACHE_HANDOFF=1` switches it on. It writes the summary nowhere
   itself; the session does, in its own conversation.
 - **Roster** — `roster.py` is that same list, made available outside the
   deadline window (2026-09-14). Three readers: the monitor above; `fleet.sh`
@@ -783,12 +831,14 @@ Silence is the default and the feature. A check that reports nothing is
 reporting something: *nothing here needs your attention.* Every threshold is
 overridable — see [Tuning](#tuning).
 
-Four signals are deliberate exceptions, and the list is meant to be exhaustive —
+One signal is a deliberate exception, and the list is meant to be exhaustive —
 a doctrine that quietly accumulates unlisted exceptions is just a preference.
 Deploy drift never stays silent **once configured** (unconfigured it says
-nothing, since a repo with no running service can never satisfy it); the
-Markdown trust census reports whenever repository Markdown exists; the stack summary
-reports whenever it finds config. The first two were granted exemptions
+nothing, since a repo with no running service can never satisfy it). Until
+1.55.0 the Markdown trust census and the stack summary were exceptions too,
+reporting whenever Markdown or config existed; both are now off by default
+(see [Off by default](#off-by-default-1550)), and what follows is why they
+were added. The first two were granted exemptions
 previously; the stack summary was added deliberately (Matt, 2026-08-21/22) on the grounds that a stale doc
 crosses no threshold and trips no alarm, so orientation facts have to be stated
 rather than waited for. So does `stack.sh`: a stale doc crosses no threshold and trips no alarm,
@@ -1336,7 +1386,8 @@ All of these are silent inside a subagent.
   On again: `rm ~/.claude/scry-peek.off`. A peek already queued reads the file
   again after it gets its turn and just before it calls Haiku, and says its
   facts line alone if it is set. (`SCRY_PEEK_OFF_FILE` names another path;
-  `SCRY_PEEK=0` and `SCRY_COLD_SEND_GUARD=0` still work from the environment.)
+  the peek is off by default and `SCRY_PEEK=1` turns it on;
+  `SCRY_COLD_SEND_GUARD=0` still works from the environment.)
 - **Log.** One line per event in `$TMPDIR/scry-peek/events.log`, tab separated:
   time, session, subagent or target, event. Events: peek started; peek stored
   with note; peek stored, facts only (handed off, no note, timed out, failed);
@@ -1406,7 +1457,7 @@ starts changing a decision.
 | `SCRY_BRANCH_POINT_FETCH_HOURS` | `2` | age of the last fetch past which a branch-point count is reported as dated |
 | `SCRY_CACHE_HANDOFF_LEAD_SECONDS` | `120` | how long before the prompt cache expires the monitor speaks (keep-alive or summary request) |
 | `SCRY_CACHE_HANDOFF_POLL_SECONDS` | `15` | how often the monitor re-reads the deadline (no model calls) |
-| `SCRY_CACHE_HANDOFF` | `1` | `0` disables the cache-deadline monitor entirely |
+| `SCRY_CACHE_HANDOFF` | `0` | `1` turns on the cache-deadline monitor (keep-alives and the summary request) |
 | `SCRY_KEEPALIVE_MAX` | `8` | keep-alives per user message while this session's work is running; `0` turns keep-alives off |
 | `SCRY_KEEPALIVE_FRESH_SECS` | `3600` | how recently a subagent must have written to be listed in the keep-alive roster (one TTL); workflows and background commands are listed until they record a finish, however quiet. Also how long everything listed must have been silent for the keep-alive to say the work has gone silent |
 | `SCRY_KEEPALIVE_SILENT_MAX` | `3` | keep-alives in a row for work where nothing listed has written for a whole TTL; the next one is the summary request instead. `0` never keeps a session warm for work that silent |
@@ -1427,9 +1478,9 @@ starts changing a decision.
 | `SCRY_DISTRESS_NOTES` | `1` | `0` stops the note after repeated timeouts, 5xx, 429 or slow calls from remote tools |
 | `SCRY_DISTRESS_MIN` | `2` | answers of that kind within the window before the note first speaks (it then speaks each time the count doubles) |
 | `SCRY_DISTRESS_WINDOW_MINUTES` | `10` | how far back those answers are counted |
-| `SCRY_CONTEXT_NOTES` | `1` | `0` stops the note when the session's context first reaches a band |
+| `SCRY_CONTEXT_NOTES` | `0` | `1` turns on the note when the session's context first reaches a band |
 | `SCRY_CONTEXT_STALE_MINUTES` | `120` | age of the status-line reading past which the note stays silent |
-| `SCRY_PEEK` | `1` | `0` stops the background peek on a quiet subagent and the delivery of its note |
+| `SCRY_PEEK` | `0` | `1` turns on the background peek on a quiet subagent and the delivery of its note |
 | `SCRY_KEEPALIVE_FRESH_SECS` (peek) | `3600` | the peek starts at three quarters of this much silence |
 | `SCRY_COLD_SEND_GUARD` | `1` | `0` stops the one-time turn-down of a first message to a cold agent |
 | `SCRY_COLD_SEND_WINDOW` | `3600` | seconds after a turn-down during which a second send goes through |
@@ -1438,6 +1489,20 @@ starts changing a decision.
 | `SCRY_SCHEDULE_NOTES` | `1` | `0` stops the cost note on `CronCreate` and `ScheduleWakeup` |
 | `SCRY_PEEK_OFF_FILE` | `~/.claude/scry-peek.off` | a file whose existence turns the peek, its delivery and the guard off, read on every hook run |
 | `SCRY_PEEK_LOCK_WAIT` | `300` | seconds a peek waits for its turn before saying its facts line alone |
+| `SCRY_QUICK_LAYOUT` | `0` | `1` turns on the folder layout `architecture.sh` prints when it has no build note |
+| `SCRY_BUILD_NOTES_ALL` | `0` | `1` reports build and deps state for every mix project in the repo, not only the one holding the session's folder |
+| `SCRY_STACK` | `0` | `1` turns on `stack.sh` |
+| `SCRY_PRESSURE` | `0` | `1` turns on `pressure.sh` |
+| `SCRY_FLEET` | `0` | `1` turns on `fleet.sh` |
+| `SCRY_HEALTH_WORKTREES` | `0` | `1` adds branch, stash, orphan-file and linked-worktree detail and the worktree sweep to `health.sh` |
+| `SCRY_HEALTH_PRS` | `0` | `1` adds open PRs, CI and the merge queue to `health.sh` |
+| `SCRY_MARKDOWN_TRUST` | `0` | `1` turns on `provenance.sh` and `md_advisory.sh` |
+| `SCRY_CODE_PROSE` | `0` | `1` turns on `code_prose_advisory.sh` |
+| `SCRY_SCALE_NOTES` | `0` | `1` turns on `scale_advisory.sh` |
+| `SCRY_SEED_NOTES` | `0` | `1` turns on `seed_data_advisory.sh` |
+| `SCRY_PROSE_DRIFT` | `0` | `1` turns on the prose-drift note in `elixir_advisory.sh` |
+| `SCRY_DOC_CURRENCY` | `0` | `1` turns on `doc_currency_advisory.sh` |
+| `SCRY_COMMENT_NOTES` | `0` | `1` turns on `code_comment_advisory.sh` |
 | `SCRY_STATUSLINE_CHECK` | `1` | `0` (in the environment or in settings.json `env`) stops the session-start note that Scry's status bar is not set up |
 
 Raising a threshold buys silence. Lowering one buys warning. Neither changes

@@ -8,10 +8,11 @@
 # being written is left for the next hook.
 #
 # Silent inside a subagent (agent_id set): a subagent is not told about its
-# siblings. SCRY_PEEK=0, or the file ~/.claude/scry-peek.off, turns it off.
+# siblings. Off by default; SCRY_PEEK=1 turns it on, and the file
+# ~/.claude/scry-peek.off turns it off again.
 set -uo pipefail
 
-[ "${SCRY_PEEK:-1}" = "0" ] && exit 0
+[ "${SCRY_PEEK:-0}" = "1" ] || exit 0  # off by default since 1.55.0
 [ -e "${SCRY_PEEK_OFF_FILE:-$HOME/.claude/scry-peek.off}" ] && exit 0
 
 payload="$(cat 2>/dev/null || true)"

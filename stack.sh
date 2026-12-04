@@ -20,6 +20,8 @@
 # the failure mode is a doc quietly going stale, which crosses no threshold
 # and fires no alarm. It pays for that exemption by being at most six lines.
 set -uo pipefail
+[ "${SCRY_STACK:-0}" = "1" ] || exit 0  # off by default; SCRY_STACK=1 turns it on (README, Tuning)
+
 
 root=$(git rev-parse --show-toplevel 2>/dev/null) || root=$PWD
 

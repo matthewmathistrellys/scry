@@ -15,6 +15,8 @@
 # paragraph, never blocks, never spawns a runtime. Test files are excluded —
 # their code is its own documentation.
 set -uo pipefail
+[ "${SCRY_DOC_CURRENCY:-0}" = "1" ] || exit 0  # off by default; SCRY_DOC_CURRENCY=1 turns it on (README, Tuning)
+
 
 read -r payload
 

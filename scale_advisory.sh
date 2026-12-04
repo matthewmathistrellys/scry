@@ -25,6 +25,8 @@
 # most once per file per session — the risk is first contact, not sustained
 # work in a file the session is already reasoning about.
 set -uo pipefail
+[ "${SCRY_SCALE_NOTES:-0}" = "1" ] || exit 0  # off by default; SCRY_SCALE_NOTES=1 turns it on (README, Tuning)
+
 
 read -r payload
 

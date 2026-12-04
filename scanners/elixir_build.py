@@ -64,6 +64,18 @@ def build_is_cold(mix_root: str) -> bool:
         return False
 
 
+def working_project(found: list[str], cwd: str) -> list[str]:
+    """The deepest project whose folder holds cwd, as a one-item list, or none.
+
+    A session started at an umbrella or repo root that is not itself a mix
+    project is working in no one app, so no app's build state is reported.
+    """
+    here = os.path.realpath(cwd)
+    holding = [p for p in found
+               if here == os.path.realpath(p) or here.startswith(os.path.realpath(p) + os.sep)]
+    return [max(holding, key=lambda p: len(os.path.realpath(p)))] if holding else []
+
+
 def emit(sections: list[str]) -> None:
     """SessionStart hooks must emit this JSON envelope to reach the model as
     context — plain stdout doesn't reliably get there. A prior version of
@@ -84,10 +96,16 @@ def main():
     parser = argparse.ArgumentParser(description="Elixir build state")
     parser.add_argument("--repo-root", default=".",
                         help="Check every mix project at or below this directory")
+    parser.add_argument("--cwd", default=None,
+                        help="Report only the deepest mix project holding this directory")
     args = parser.parse_args()
 
+    found = find_mix_projects(args.repo_root)
+    if args.cwd:
+        found = working_project(found, args.cwd)
+
     sections = []
-    for project in find_mix_projects(args.repo_root):
+    for project in found:
         body = []
         if deps_not_fetched(project):
             body.append(

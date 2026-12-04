@@ -18,6 +18,15 @@
 # sessions; additionalContext reaches the model directly, which is the point.
 set -uo pipefail
 
+# Quiet by default (1.55.0). Always said, when true: the session is in the
+# primary worktree, local main is behind or ahead of origin/main, the fetch
+# failed, someone else pushed to this branch, and deploy drift once configured.
+# SCRY_HEALTH_WORKTREES=1 adds the branch, stash, orphan-file and
+# linked-worktree detail and the worktree sweep; SCRY_HEALTH_PRS=1 adds open
+# PRs, CI and the merge queue.
+SHOW_WORKTREES="${SCRY_HEALTH_WORKTREES:-0}"
+SHOW_PRS="${SCRY_HEALTH_PRS:-0}"
+
 emit() { # $1 = systemMessage (user-visible, optional), $2 = additionalContext (model-visible)
   MSG="$1" CTX="$2" python3 - <<'PY'
 import json, os
@@ -158,13 +167,14 @@ modified="$(g status --porcelain | grep -cv '^??')"
 untracked="$(g status --porcelain | grep -c '^??')"
 
 lines=()
-lines+=("Primary worktree: $main_wt")
 
 if [ "$in_primary" -eq 1 ]; then
-  lines+=("- THIS SESSION IS IN THE PRIMARY WORKTREE — the shared checkout for the repo. Edits here are not isolated: uncommitted changes are inherited by every session that arrives after this one, with no indication of ownership. A branch switch from any concurrent session moves the checked-out ref silently — commits land on the wrong branch without warning. If this worktree is left on a feature branch, the repo-wide merge path stays blocked until someone returns it to main.")
+  lines+=("- This session is in the primary worktree ($main_wt), the checkout every session shares: its uncommitted changes and branch switches are seen by every other session here.")
 fi
 
-if [ "$branch" = "main" ]; then
+if [ "$SHOW_WORKTREES" != "1" ]; then
+  :
+elif [ "$branch" = "main" ]; then
   lines+=("- On main. Modified: $modified, untracked: $untracked.")
   stash_line="$(stash_exposure "$main_wt")"
   [ -n "$stash_line" ] && lines+=("$stash_line")
@@ -201,7 +211,7 @@ else
 fi
 
 if [ "$offline" -eq 1 ]; then
-  lines+=("- Could not fetch origin (offline?) — main-drift and staleness checks skipped this session.")
+  lines+=("- Could not fetch origin (offline?), so how far local main is from origin/main was not checked this session.")
 else
   # Compare local main vs origin/main (the live/canonical tip) unconditionally —
   # this is a ref comparison, independent of what's actually checked out, so it
@@ -230,8 +240,8 @@ else
     if [ "$origin_ct" -gt "$main_ct" ] && [ "$main_ct" -gt 0 ]; then
       behind_days=$(( ( origin_ct - main_ct ) / 86400 ))
     fi
-    lines+=("- Local main is $behind commit(s) / $behind_days day(s) behind origin/main (the live tip), and the files in this checkout are the older ones. Anything added upstream since is ABSENT from disk here, so a grep that finds nothing is not evidence a feature does not exist. Read repo facts from the tip instead: git -C $main_wt show origin/main:<path>, git -C $main_wt grep <pattern> origin/main, git -C $main_wt ls-tree -r --name-only origin/main.")
-    lines+=("- Subagents do NOT inherit this warning — SessionStart context reaches this session only. Any dispatch brief that hands an agent a path in this repo must carry the rule itself: read origin/main, not the working tree.")
+    lines+=("- Local main is $behind commit(s) / $behind_days day(s) behind origin/main, so a tree built from it lacks what landed since and a search that finds nothing there proves little; \`git -C $main_wt show origin/main:<path>\` and \`git -C $main_wt grep <pattern> origin/main\` read the tip.")
+    [ "$SHOW_WORKTREES" = "1" ] && lines+=("- Subagents do NOT inherit this warning — SessionStart context reaches this session only. A dispatch brief that hands an agent a path in this repo carries the rule only if it says so: read origin/main, not the working tree.")
   fi
 
 fi
@@ -305,7 +315,7 @@ fi
 # branch's relationship to the world: is it merged, stale, unpushed, or
 # drifting behind main? These are the facts that govern the session's first
 # decision and that no session can currently see without digging.
-if [ "$in_primary" -eq 0 ]; then
+if [ "$in_primary" -eq 0 ] && [ "$SHOW_WORKTREES" = "1" ]; then
   sw_branch="$(git -C "$session_wt" symbolic-ref --quiet --short HEAD 2>/dev/null || echo '(detached)')"
   sw_modified="$(git -C "$session_wt" status --porcelain 2>/dev/null | grep -cv '^??')"
   sw_untracked="$(git -C "$session_wt" status --porcelain 2>/dev/null | grep -c '^??')"
@@ -378,7 +388,8 @@ fi
 # stale ref reports "nobody else pushed" with total confidence — the one
 # answer that would put a session straight back into the collision.
 cur_branch="$(git -C "$session_wt" symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
-if [ -n "$cur_branch" ]; then
+# On main the behind-origin line above already says this, in other words.
+if [ -n "$cur_branch" ] && [ "$cur_branch" != "main" ]; then
   cur_remote="$(git -C "$session_wt" config --get "branch.${cur_branch}.remote" 2>/dev/null || true)"
   if [ -n "$cur_remote" ] && ! git -C "$session_wt" fetch "$cur_remote" "$cur_branch" --quiet 2>/dev/null; then
     cur_remote=""
@@ -387,12 +398,13 @@ if [ -n "$cur_branch" ]; then
     incoming="$(git -C "$session_wt" rev-list --count "HEAD..${cur_remote}/${cur_branch}" 2>/dev/null || echo 0)"
     if [ "$incoming" -gt 0 ]; then
       last_who="$(git -C "$session_wt" log -1 --format='%an, %ar' "${cur_remote}/${cur_branch}" 2>/dev/null || echo 'unknown')"
-      lines+=("- SOMEONE ELSE PUSHED TO THIS BRANCH: ${cur_remote}/${cur_branch} is $incoming commit(s) ahead of this checkout (newest by $last_who). Those commits are NOT in the files on disk here, so this tree is not the branch. An edit written against these files is written against superseded text: it can fail to apply, and where it does apply it can revert what landed. Read them before editing: git -C $session_wt log HEAD..${cur_remote}/${cur_branch} and git -C $session_wt diff HEAD..${cur_remote}/${cur_branch}.")
+      lines+=("- Someone else pushed to this branch: ${cur_remote}/${cur_branch} is $incoming commit(s) ahead of this checkout (newest by $last_who), so an edit made against the files here can fail to apply or revert what landed; \`git -C $session_wt log HEAD..${cur_remote}/${cur_branch}\` lists them.")
     fi
   fi
 fi
 
-# ── Worktree hygiene sweep ──────────────────────────────────────────────────
+# ── Worktree hygiene sweep (SCRY_HEALTH_WORKTREES=1) ───────────────────────
+if [ "$SHOW_WORKTREES" = "1" ]; then
 # Parse `git worktree list --porcelain` into parallel path/branch arrays.
 wt_path=()
 wt_branch=()
@@ -491,6 +503,7 @@ if [ "$abandoned" -gt 0 ]; then
   done
   lines+=("- $abandoned worktree(s) UNMERGED but untouched for over $ABANDONED_DAYS days — likely abandoned, needs a human look (not auto-removable, may hold real work): $sample")
 fi
+fi
 
 # ── Open PRs, merge queue, and CI status ───────────────────────────────────
 # Queries open PRs (and, on GitHub, merge-queue state) with zero config.
@@ -501,7 +514,7 @@ fi
 # while reviewed PRs wait, those alerts are placed at the very top of the
 # SessionStart health report so no session can miss them.
 urgent_pr_lines=()
-if command -v gh >/dev/null 2>&1; then
+if [ "$SHOW_PRS" = "1" ] && command -v gh >/dev/null 2>&1; then
   repo_url="$(g remote get-url origin 2>/dev/null || true)"
   pr_json="$(gh pr list --repo "$repo_url" \
     --state open \
@@ -792,9 +805,21 @@ PRPY
   fi
 fi
 
+if [ "$SHOW_WORKTREES" = "1" ] || [ "$SHOW_PRS" = "1" ]; then
+  lines=("Primary worktree: $main_wt" "${lines[@]}")
+fi
+
 if [ "${#urgent_pr_lines[@]}" -gt 0 ]; then
   top_block=("REVIEWED PRs / MERGE QUEUE ATTENTION NEEDED:" "${urgent_pr_lines[@]}" "")
   lines=("${top_block[@]}" "${lines[@]}")
+fi
+
+[ "${#lines[@]}" -gt 0 ] || exit 0
+
+if [ "$SHOW_WORKTREES" != "1" ] && [ "$SHOW_PRS" != "1" ]; then
+  emit "" "Repo health (SessionStart):
+$(printf '%s\n' "${lines[@]}")"
+  exit 0
 fi
 
 ctx="Dev environment health (SessionStart):

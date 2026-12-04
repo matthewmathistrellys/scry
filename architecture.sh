@@ -19,6 +19,21 @@
 # .claude/hooks/), then wire architecture.sh into settings.json — see
 # README for the exact snippet.
 
+# Quiet by default (1.55.0): the quick layout is off unless SCRY_QUICK_LAYOUT=1,
+# and the build notes cover only the mix project the session is working in
+# unless SCRY_BUILD_NOTES_ALL=1. A note about an app the session never touches
+# changes no decision in it.
+payload="$(cat 2>/dev/null || true)"
+session_cwd="$(SCRY_PAYLOAD="$payload" python3 -c '
+import json, os
+try:
+    d = json.loads(os.environ.get("SCRY_PAYLOAD") or "{}")
+except Exception:
+    d = {}
+print(d.get("cwd", "") or "")
+' 2>/dev/null)"
+[ -n "$session_cwd" ] && [ -d "$session_cwd" ] || session_cwd="$PWD"
+
 emit_context() {
   CTX="$1" python3 - <<'PY'
 import json, os
@@ -35,7 +50,8 @@ PY
 NOISE='.git|node_modules|_build|deps|dist|build|target|.venv|venv|__pycache__|.next|coverage|.worktrees|.pytest_cache'
 
 quick_layout() {
-  local base="$PWD"
+  [ "${SCRY_QUICK_LAYOUT:-0}" = "1" ] || return 0
+  local base="$session_cwd"
   local listing
   listing="$(find "$base" -mindepth 1 -maxdepth 1 -type d ! -name '.*' \
     | grep -Ev "/($NOISE)\$" \
@@ -55,11 +71,13 @@ $(printf '%s\n' "$listing" | sed 's/^/  /')"
 # most needs them. The scanner prunes vendored trees during its walk, so this
 # stays fast (a naive find over the same repo returns 2,512 mix.exs from
 # deps/ alone, and takes ~2s; the pruned walk avoids entering them).
-root="$(git rev-parse --show-toplevel 2>/dev/null)" || root="$PWD"
+root="$(git -C "$session_cwd" rev-parse --show-toplevel 2>/dev/null)" || root="$session_cwd"
+scope=(--cwd "$session_cwd")
+[ "${SCRY_BUILD_NOTES_ALL:-0}" = "1" ] && scope=()
 
 script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/scanners/elixir_build.py"
 if [ -f "$script" ]; then
-  out="$(python3 "$script" --repo-root "$root" 2>/dev/null)"
+  out="$(python3 "$script" --repo-root "$root" ${scope[@]+"${scope[@]}"} 2>/dev/null)"
   [ -n "$out" ] && printf '%s\n' "$out" || quick_layout
 else
   quick_layout

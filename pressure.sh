@@ -17,6 +17,8 @@
 # hook that reports healthy state every session trains you to skim it,
 # and then it cannot warn you. See README "The output budget".
 set -uo pipefail
+[ "${SCRY_PRESSURE:-0}" = "1" ] || exit 0  # off by default; SCRY_PRESSURE=1 turns it on (README, Tuning)
+
 
 # Load per core. Above this the machine is oversubscribed enough that
 # more parallelism buys nothing and everything already running slows.

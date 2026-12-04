@@ -35,6 +35,8 @@
 #     name to the EXTRA_CHECKS array. See check_prose_drift below as the template.
 #   Either path leaves every existing check untouched.
 set -uo pipefail
+[ "${SCRY_PROSE_DRIFT:-0}" = "1" ] || exit 0  # off by default; SCRY_PROSE_DRIFT=1 turns it on (README, Tuning)
+
 
 payload="$(cat 2>/dev/null || true)"
 

@@ -26,6 +26,7 @@
 #
 # Exits zero always and never instructs.
 set -uo pipefail
+[ "${SCRY_COMMENT_NOTES:-0}" = "1" ] || exit 0  # off by default; SCRY_COMMENT_NOTES=1 turns it on (README, Tuning)
 
 payload="$(cat 2>/dev/null || true)"
 

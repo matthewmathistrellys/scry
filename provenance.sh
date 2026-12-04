@@ -21,6 +21,8 @@
 # hook is deliberately shorter so repeated reads do not repeat this full
 # explanation.
 set -uo pipefail
+[ "${SCRY_MARKDOWN_TRUST:-0}" = "1" ] || exit 0  # off by default; SCRY_MARKDOWN_TRUST=1 turns it on (README, Tuning)
+
 
 # State-snapshot language. Deliberately narrow: these are the exact idioms
 # that have already caused wrong actions, not a general "is/are" hunt —

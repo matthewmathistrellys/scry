@@ -16,6 +16,15 @@ ROOT = Path(__file__).resolve().parents[1]
 # tab of whoever runs them.
 os.environ.pop("LC_TERMINAL", None)
 
+# Off by default since 1.55.0. The tests below exercise each piece, so they
+# run with all of them on; QuietDefaultsTests runs with them unset.
+OPT_IN = ("SCRY_QUICK_LAYOUT", "SCRY_BUILD_NOTES_ALL", "SCRY_STACK", "SCRY_PRESSURE",
+          "SCRY_FLEET", "SCRY_MARKDOWN_TRUST", "SCRY_CODE_PROSE", "SCRY_SCALE_NOTES",
+          "SCRY_SEED_NOTES", "SCRY_PROSE_DRIFT", "SCRY_DOC_CURRENCY", "SCRY_COMMENT_NOTES",
+          "SCRY_CONTEXT_NOTES", "SCRY_PEEK", "SCRY_CACHE_HANDOFF",
+          "SCRY_HEALTH_WORKTREES", "SCRY_HEALTH_PRS")
+os.environ.update({name: "1" for name in OPT_IN})
+
 
 def run_hook(name, cwd, payload, env=None):
     merged_env = os.environ.copy()
@@ -86,7 +95,7 @@ class ScryHookTests(unittest.TestCase):
             # The count alone fired during the 2026-09-09 incident and changed
             # nothing. The line has to carry the consequence and the command,
             # and has to say that a subagent will not see any of it.
-            self.assertIn("ABSENT from disk here", report)
+            self.assertIn("lacks what landed since", report)
             self.assertIn("show origin/main:<path>", report)
             self.assertIn("Subagents do NOT inherit this warning", report)
             self.assertEqual(git(repo, "rev-parse", "origin/main"),
@@ -405,10 +414,10 @@ class ScryHookTests(unittest.TestCase):
                        "transcript_path": str(base / "s1.jsonl"), "source": "startup"}
             report = context(run_hook("health.sh", repo, payload,
                                       {"HOME": str(base)}))
-            self.assertIn("SOMEONE ELSE PUSHED TO THIS BRANCH", report)
+            self.assertIn("Someone else pushed to this branch", report)
             self.assertIn("origin/shared-branch is 1 commit(s) ahead", report)
             self.assertIn("Second Session", report)
-            self.assertIn("this tree is not the branch", report)
+            self.assertIn("can fail to apply or revert what landed", report)
             self.assertIn("HEAD..origin/shared-branch", report)
 
             # Silent once the checkout carries them — a signal that fires every
@@ -1052,13 +1061,12 @@ class ScryHookTests(unittest.TestCase):
                                       self._subagent_payload(repo)))
 
             self.assertIn("61 commit(s) / 20 day(s) behind origin/main", report)
-            self.assertIn("ABSENT from disk", report)
+            self.assertIn("absent from these files", report)
             self.assertIn("show origin/main:<path>", report)
             self.assertIn("grep <pattern> origin/main", report)
-            self.assertIn("ls-tree -r --name-only origin/main", report)
             # Past the escalation thresholds it must say the answer is unusable,
             # not merely that the tree is dated.
-            self.assertIn("UNRELIABLE", report)
+            self.assertIn("whole features can be missing", report)
             emitted = json.loads(
                 run_hook("main_drift_advisory.sh", repo,
                          self._subagent_payload(repo)).stdout)
@@ -2450,6 +2458,120 @@ class ContextLengthAdvisoryTests(unittest.TestCase):
         self.assertEqual((rec["context_tokens"], rec["context_window"]), (412345, 1000000))
         self.assertNotIn("model", json.dumps(rec))
 
+
+
+class QuietDefaultsTests(unittest.TestCase):
+    """1.55.0: the pieces below say nothing unless their switch is set to 1."""
+
+    def quiet_env(self, **extra):
+        env = {k: v for k, v in os.environ.items() if k not in OPT_IN}
+        env.update(extra)
+        return env
+
+    def run_quiet(self, name, cwd, payload, **extra):
+        return subprocess.run(["bash", str(ROOT / name)], cwd=cwd, input=json.dumps(payload),
+                              capture_output=True, text=True, timeout=60,
+                              env=self.quiet_env(**extra))
+
+    def repo(self, base):
+        repo = base / "repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+        (repo / "README.md").write_text("The service is currently live.\n")
+        (repo / "lib").mkdir()
+        return repo
+
+    def test_session_start_pieces_are_silent_by_default(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = self.repo(Path(td))
+            payload = {"cwd": str(repo), "session_id": "q1", "source": "startup",
+                       "transcript_path": ""}
+            for name in ("architecture.sh", "stack.sh", "pressure.sh", "fleet.sh", "provenance.sh"):
+                with self.subTest(name=name):
+                    self.assertEqual(self.run_quiet(name, repo, payload).stdout, "")
+            self.assertIn("Quick layout", context(self.run_quiet(
+                "architecture.sh", repo, payload, SCRY_QUICK_LAYOUT="1")))
+            self.assertIn("UNTRUSTED", context(self.run_quiet(
+                "provenance.sh", repo, payload, SCRY_MARKDOWN_TRUST="1")))
+
+    def test_read_and_edit_notes_are_silent_by_default(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = self.repo(Path(td))
+            md, py = repo / "README.md", repo / "lib" / "seeds.py"
+            py.write_text("# see other_module.py\nx = 1\n")
+            read = lambda p: {"tool_name": "Read", "tool_input": {"file_path": str(p)},
+                              "session_id": "q1", "cwd": str(repo)}
+            edit = {"tool_name": "Edit", "session_id": "q1", "cwd": str(repo),
+                    "tool_input": {"file_path": str(py), "old_string": "x = 1",
+                                   "new_string": "# about lib/other.py\nx = 2"}}
+            cases = [("md_advisory.sh", read(md), "SCRY_MARKDOWN_TRUST"),
+                     ("code_prose_advisory.sh", read(py), "SCRY_CODE_PROSE"),
+                     ("seed_data_advisory.sh", read(py), "SCRY_SEED_NOTES"),
+                     ("doc_currency_advisory.sh", edit, "SCRY_DOC_CURRENCY"),
+                     ("code_comment_advisory.sh", edit, "SCRY_COMMENT_NOTES")]
+            for name, payload, switch in cases:
+                with self.subTest(name=name):
+                    state = str(Path(td) / f"state-{name}")
+                    self.assertEqual(self.run_quiet(name, repo, payload,
+                                                    TMPDIR=state).stdout, "")
+                    self.assertNotEqual(context(self.run_quiet(name, repo, payload,
+                                                               TMPDIR=state, **{switch: "1"})), "")
+
+    def test_peek_and_cache_monitor_are_off_by_default(self):
+        with tempfile.TemporaryDirectory() as td:
+            payload = {"session_id": "q1", "transcript_path": str(Path(td) / "q1.jsonl"),
+                       "hook_event_name": "PostToolUse"}
+            for name in ("subagent_cold_advisory.sh", "peek_deliver.sh",
+                         "cache_handoff_monitor.sh", "context_length_advisory.sh"):
+                with self.subTest(name=name):
+                    r = self.run_quiet(name, td, payload, CLAUDE_CODE_SESSION_ID="q1", TMPDIR=td)
+                    self.assertEqual(r.stdout, "")
+                    self.assertEqual(r.returncode, 0)
+
+    def test_health_keeps_two_lines_by_default(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            origin, repo = base / "origin", base / "repo"
+            git = lambda cwd, *a: subprocess.run(["git", "-C", str(cwd), *a], check=True,
+                                                 capture_output=True, text=True)
+            origin.mkdir()
+            git(origin, "init", "-q", "-b", "main")
+            git(origin, "config", "user.name", "t")
+            git(origin, "config", "user.email", "t@t")
+            (origin / "a.txt").write_text("1\n")
+            git(origin, "add", ".")
+            git(origin, "commit", "-qm", "one")
+            git(base, "clone", "-q", str(origin), str(repo))
+            (origin / "a.txt").write_text("2\n")
+            git(origin, "commit", "-qam", "two")
+            git(repo, "checkout", "-q", "-b", "feature")
+            report = context(self.run_quiet("health.sh", repo, {"cwd": str(repo)}, HOME=td))
+            self.assertIn("This session is in the primary worktree", report)
+            self.assertIn("Local main is 1 commit(s)", report)
+            for gone in ("WARNING: on branch", "Worktrees:", "Open PRs", "The user does not see",
+                         "Subagents do NOT inherit"):
+                self.assertNotIn(gone, report)
+            full = context(self.run_quiet("health.sh", repo, {"cwd": str(repo)}, HOME=td,
+                                          SCRY_HEALTH_WORKTREES="1"))
+            self.assertIn("WARNING: on branch 'feature'", full)
+            self.assertIn("Worktrees:", full)
+
+    def test_build_notes_cover_only_the_app_the_session_is_in(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = self.repo(Path(td))
+            for app in ("one", "two"):
+                (repo / "apps" / app / "deps").mkdir(parents=True)
+                (repo / "apps" / app / "mix.exs").write_text("defmodule X.MixProject do\nend\n")
+            at_root = {"cwd": str(repo)}
+            in_one = {"cwd": str(repo / "apps" / "one")}
+            self.assertEqual(self.run_quiet("architecture.sh", repo, at_root).stdout, "")
+            note = context(self.run_quiet("architecture.sh", repo / "apps" / "one", in_one))
+            self.assertIn("apps/one", note)
+            self.assertNotIn("apps/two", note)
+            both = context(self.run_quiet("architecture.sh", repo, at_root,
+                                          SCRY_BUILD_NOTES_ALL="1"))
+            self.assertIn("apps/one", both)
+            self.assertIn("apps/two", both)
 
 if __name__ == "__main__":
     unittest.main()
